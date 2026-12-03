@@ -1,0 +1,87 @@
+module Conv2dPipeline where
+
+import Clash.Prelude
+import ComputeRow (computeRow)
+import Conv1d (mealyConv1d)
+import Data.Proxy (Proxy (..))
+import LineBuffer (lineBuffer)
+import SwitchFromBufs (switchFromBufs)
+import SwitchToBufs (switchToBufs)
+
+conv2dPipeline ::
+    forall kSize imgWidth dom.
+    ( KnownNat kSize
+    , 3 <= kSize
+    , KnownNat imgWidth
+    , HiddenClockResetEnable dom
+    ) =>
+    Proxy imgWidth ->
+    -- Input: (weights, shift_i, valid_i, data_i, last_row_i)
+    Signal dom (Vec kSize (Signed 8), Unsigned 4, Bool, Unsigned 8, Bool) ->
+    -- Output: (valid_o, data_o, last_row_o)
+    Signal dom (Bool, Unsigned 8, Bool)
+conv2dPipeline proxyIW input = output
+  where
+    (weights, shift_i, valid_i, data_i, last_row_i) = unbundle input
+
+    -- input -> switch 1-to-(kSize+1)
+    switchToBufsOut =
+        switchToBufs @kSize
+            $ bundle (valid_i, data_i, last_row_i)
+
+    -- switch 1-to-(kSize+1) -> line buffers
+    lineBufsOuts =
+        map (lineBuffer proxyIW)
+            $ unbundle switchToBufsOut
+
+    -- line buffers -> switch (kSize+1)-to-kSize
+    switchFromBufsOut =
+        switchFromBufs @kSize
+            $ bundle
+                ( bundle lineBufsOuts
+                , delayForNCycles (Proxy :: Proxy 3) last_row_i
+                )
+
+    -- switch (kSize+1)-to-kSize -> conv1d modules
+    conv1dsOuts =
+        let
+            addWeigths (validI, dataI, lastI) ws = (validI, dataI, lastI, ws)
+            inpsForConv1ds =
+                map (\x -> liftA2 addWeigths x weights)
+                    $ unbundle switchFromBufsOut
+         in
+            map (mealyConv1d @kSize) inpsForConv1ds
+
+    -- conv1d modules -> ComputeRow module
+    output =
+        let
+            (validI, _, lastI) = unbundle $ head' conv1dsOuts
+            conv1dDataOuts = map (fmap (\(_, dataO, _) -> dataO)) conv1dsOuts
+            inpForComputeRow = bundle (validI, bundle conv1dDataOuts, lastI, shift_i)
+         in
+            fmap (computeRow @kSize) inpForComputeRow
+
+delayForNCycles ::
+    forall a n dom.
+    ( KnownNat n
+    , 1 <= n
+    , NFDataX a
+    , HiddenClockResetEnable dom
+    ) =>
+    Proxy n ->
+    (Signal dom a) ->
+    (Signal dom a)
+delayForNCycles _ inp = mealy helper (repeat undefined) $ inp
+  where
+    helper ::
+        Vec n a ->
+        a ->
+        (Vec n a, a)
+    helper s x = (s <<+ x, head' s)
+
+-- allow the use of 'head' on 'Vec n a' if 1 <= n
+head' ::
+    forall a n.
+    (KnownNat n, 1 <= n) =>
+    Vec n a -> a
+head' = leToPlus @1 @n head

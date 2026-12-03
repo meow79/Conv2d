@@ -87,6 +87,7 @@ library
     LineBuffer
     SwitchToBufs
     SwitchFromBufs
+    Conv2dPipeline
   default-language: Haskell2010
 
 -- Builds the executable 'clash', with conv2d project in scope
