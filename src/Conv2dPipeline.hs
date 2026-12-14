@@ -17,7 +17,9 @@ conv2dPipeline ::
     ) =>
     Proxy imgWidth ->
     -- Input: (weights, shift_i, valid_i, data_i, last_row_i)
-    Signal dom (Vec kSize (Signed 8), Unsigned 4, Bool, Unsigned 8, Bool) ->
+    Signal
+        dom
+        (Vec kSize (Vec kSize (Signed 8)), Unsigned 4, Bool, Unsigned 8, Bool) ->
     -- Output: (valid_o, data_o, last_row_o)
     Signal dom (Bool, Unsigned 8, Bool)
 conv2dPipeline proxyIW input = output
@@ -45,9 +47,12 @@ conv2dPipeline proxyIW input = output
     -- switch (kSize+1)-to-kSize -> conv1d modules
     conv1dsOuts =
         let
-            addWeigths (validI, dataI, lastI) ws = (validI, dataI, lastI, ws)
+            addWeights = liftA2
+                $ \(validI, dataI, lastI) ws -> (validI, dataI, lastI, ws)
+            weightsUnbundled = unbundle weights
+
             inpsForConv1ds =
-                map (\x -> liftA2 addWeigths x weights)
+                imap (\i x -> addWeights x (weightsUnbundled !! i))
                     $ unbundle switchFromBufsOut
          in
             map (mealyConv1d @kSize) inpsForConv1ds
