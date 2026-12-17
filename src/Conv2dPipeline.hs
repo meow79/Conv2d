@@ -28,10 +28,13 @@ conv2dPipeline proxyIW input = output
 
     -- input -> switch 1-to-(kSize+1)
     switchToBufsOut =
-        switchToBufs @kSize
+        register def
+            $ switchToBufs @kSize
             $ bundle (valid_i, data_i, last_row_i)
 
     -- switch 1-to-(kSize+1) -> line buffers
+    -- Registers after line buffers aren't needed,
+    -- because lineBuffer's internal RAM already introduces a one-cycle delay
     lineBufsOuts =
         map (lineBuffer proxyIW)
             $ unbundle switchToBufsOut
@@ -41,7 +44,9 @@ conv2dPipeline proxyIW input = output
         switchFromBufs @kSize
             $ bundle
                 ( bundle lineBufsOuts
-                , delayForNCycles (Proxy :: Proxy 3) last_row_i
+                , -- delay by 2 cycles, because before switchFromBufs data
+                  -- passes through 2 modules: switchToBufs and lineBuffer
+                  delayForNCycles (Proxy :: Proxy 2) last_row_i
                 )
 
     -- switch (kSize+1)-to-kSize -> conv1d modules
@@ -55,7 +60,7 @@ conv2dPipeline proxyIW input = output
                 imap (\i x -> addWeights x (weightsUnbundled !! i))
                     $ unbundle switchFromBufsOut
          in
-            map (mealyConv1d @kSize) inpsForConv1ds
+            map (register def . mealyConv1d @kSize) inpsForConv1ds
 
     -- conv1d modules -> ComputeRow module
     output =
@@ -64,7 +69,7 @@ conv2dPipeline proxyIW input = output
             conv1dDataOuts = map (fmap (\(_, dataO, _) -> dataO)) conv1dsOuts
             inpForComputeRow = bundle (validI, bundle conv1dDataOuts, lastI, shift_i)
          in
-            fmap (computeRow @kSize) inpForComputeRow
+            register def $ fmap (computeRow @kSize) inpForComputeRow
 
 delayForNCycles ::
     forall a n dom.
