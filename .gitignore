@@ -34,6 +34,9 @@ cabal.config
 hie.yaml
 .vscode/
 
+# Images convolved during testing
+**/images/results
+
 # HDL directories often created during development cycle
 /vhdl
 /verilog
