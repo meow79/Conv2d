@@ -122,6 +122,8 @@ test-suite test-library
     Tests.Conv1d
     Tests.ComputeRow
     Tests.LineBuffer
+    Tests.Conv2dPipeline.Common
+    Tests.Conv2dPipeline.Unit
   build-depends:
     conv2d,
     QuickCheck,
@@ -129,4 +131,7 @@ test-suite test-library
     hedgehog,
     tasty >= 1.2 && < 1.6,
     tasty-hedgehog,
-    tasty-th
+    tasty-th,
+    directory,
+    filepath,
+    hip,
