@@ -88,6 +88,7 @@ library
     SwitchToBufs
     SwitchFromBufs
     Conv2dPipeline
+    Conv2dAutoLastRow
   default-language: Haskell2010
 
 -- Builds the executable 'clash', with conv2d project in scope
