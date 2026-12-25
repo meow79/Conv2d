@@ -8,12 +8,14 @@ import Data.Maybe (fromJust)
 import Data.Proxy (Proxy (..))
 import qualified Graphics.Image as I
 import qualified Hedgehog as H
+import qualified Hedgehog.Gen as Gen
+import qualified Hedgehog.Range as Range
 import Prelude
 
 data Kernel = Kernel {weights :: [[Int8]], shift :: Int8}
 
--- returns pair:
--- (H.PropertyT IO() for passing to H.property, convolved image)
+-- tests conv2dAutoLastRow on given image and kernel with random input valid flags
+-- returns the convolved image, that can then be written on disk
 testImage ::
     forall kSize imgWidth cs.
     (C.KnownNat kSize, 3 C.<= kSize, C.KnownNat imgWidth, I.ToY cs Double) =>
@@ -21,8 +23,8 @@ testImage ::
     Proxy kSize ->
     I.Image I.VU cs Double ->
     Kernel ->
-    (H.PropertyT IO (), I.Image I.VU I.Y I.Word8)
-testImage imgWidthPrx kSizePrx img kernel =
+    H.PropertyT IO (I.Image I.VU I.Y I.Word8)
+testImage imgWidthPrx kSizePrx img kernel = do
     let
         imgWidth = C.snatToNum (C.snatProxy imgWidthPrx) :: Int
         kSize = C.snatToNum (C.snatProxy kSizePrx) :: Int
@@ -33,7 +35,15 @@ testImage imgWidthPrx kSizePrx img kernel =
 
         expected = getExpectedOut convolvedImgPxsMat kSize
 
-        inpForDut = buildDutInp @kSize kernel imgPxsMat
+    let pxsCnt = I.cols imgGs * I.rows imgGs
+    falseValidCnt <- H.forAll $ Gen.int $ Range.constant 0 pxsCnt
+    randomValids <-
+        H.forAll $
+            Gen.shuffle $
+                replicate pxsCnt True ++ replicate falseValidCnt False
+
+    let
+        inpForDut = buildDutInp @kSize kernel imgPxsMat randomValids
         dutRes =
             C.simulate
                 @C.System
@@ -45,8 +55,9 @@ testImage imgWidthPrx kSizePrx img kernel =
                 map (\(_, dataO, lastI) -> (C.numConvert dataO :: I.Word8, lastI)) $
                     filter (\(validO, _, _) -> validO) dutRes
         actual = take (length expected) actualInfty
-     in
-        (expected H.=== actual, convolvedImg)
+
+    expected H.=== actual
+    pure convolvedImg
   where
     toPxsMatrix image =
         map (map (\(I.PixelY e) -> e)) $ I.toLists image
@@ -108,8 +119,9 @@ buildDutInp ::
     (C.KnownNat kSize, 3 C.<= kSize) =>
     Kernel ->
     [[I.Word8]] ->
+    [Bool] ->
     [(C.Vec kSize (C.Vec kSize (C.Signed 8)), C.Unsigned 4, Bool, C.Unsigned 8)]
-buildDutInp kernel pxsMat = dutInp ++ padding
+buildDutInp kernel pxsMat valids = build (concat pxsMat) valids ++ padding
   where
     weightsSigned8 = map (map C.numConvert) $ weights kernel
     weightsVecs =
@@ -117,16 +129,15 @@ buildDutInp kernel pxsMat = dutInp ++ padding
             map (fromJust . Vec.fromList) weightsSigned8
     shiftUnsigned4 = fromJust . C.maybeNumConvert $ shift kernel
 
-    dutInp =
-        map
-            ( \px ->
-                ( weightsVecs
-                , shiftUnsigned4
-                , True
-                , C.numConvert px
-                )
-            )
-            $ concat pxsMat
+    build [] _ = []
+    build pxs@(curPx : restPxs) (curValid : restValids)
+        | curValid =
+            (weightsVecs, shiftUnsigned4, True, C.numConvert curPx)
+                : build restPxs restValids
+        | otherwise =
+            (weightsVecs, shiftUnsigned4, False, 0)
+                : build pxs restValids
+    build _ [] = error "number of pixels is greater than number of true valid flags"
 
     -- Add padding cycles with valid kernel and valid_i = True:
     -- convolution runs only when valid_i = True, and extra cycles are

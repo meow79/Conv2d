@@ -28,13 +28,11 @@ readImgAndTestAndWriteConvolved imgWidthPrx kSizePrx imgPath resPath kernel =
     H.withTests 1 $ H.property $ do
         img <- H.evalIO $ I.readImageRGB I.VU imgPath
 
-        let (property, convolvedImg) = testImage imgWidthPrx kSizePrx img kernel
+        convolvedImg <- testImage imgWidthPrx kSizePrx img kernel
 
         H.evalIO $ do
             createDirectoryIfMissing True $ takeDirectory resPath
             I.writeImage resPath (I.toDoubleI convolvedImg)
-
-        property
 
 {- Some simple tests -}
 prop_testIdentityWhite_6x6 :: H.Property
