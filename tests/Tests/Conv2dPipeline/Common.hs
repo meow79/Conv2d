@@ -12,7 +12,7 @@ import qualified Hedgehog.Gen as Gen
 import qualified Hedgehog.Range as Range
 import Prelude
 
-data Kernel = Kernel {weights :: [[Int8]], shift :: Int8}
+data Kernel = Kernel {weights :: [[Int8]], shift :: Int8} deriving (Show)
 
 -- tests conv2dAutoLastRow on given image and kernel with random input valid flags
 -- returns the convolved image, that can then be written on disk

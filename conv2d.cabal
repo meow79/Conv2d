@@ -124,6 +124,7 @@ test-suite test-library
     Tests.LineBuffer
     Tests.Conv2dPipeline.Common
     Tests.Conv2dPipeline.Unit
+    Tests.Conv2dPipeline.Property
   build-depends:
     conv2d,
     QuickCheck,
