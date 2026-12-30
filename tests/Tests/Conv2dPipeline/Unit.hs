@@ -34,7 +34,8 @@ readImgAndTestAndWriteConvolved imgWidthPrx imgHeightPrx kSizePrx imgPath resPat
     H.withTests 1 $ H.property $ do
         img <- H.evalIO $ I.readImageRGB I.VU imgPath
 
-        convolvedImg <- testImage imgWidthPrx imgHeightPrx kSizePrx img kernel
+        [convolvedImg] <-
+            testFramesStream imgWidthPrx imgHeightPrx kSizePrx [img] kernel
 
         H.evalIO $ do
             createDirectoryIfMissing True $ takeDirectory resPath

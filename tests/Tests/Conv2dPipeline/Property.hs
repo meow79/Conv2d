@@ -22,7 +22,19 @@ type KSizeMax = 13
 type ImageDimMax = 64
 
 prop_testWithRandomImageAndKernel :: H.Property
-prop_testWithRandomImageAndKernel = H.withTests 300 $ H.property $ do
+prop_testWithRandomImageAndKernel =
+    H.withTests 300 $
+        H.property $
+            testWithRndImagesAndSameRndKernel 1
+
+prop_testWithStreamOfRandomFramesAndSameKernel :: H.Property
+prop_testWithStreamOfRandomFramesAndSameKernel = H.property $ do
+    framesCnt <- H.forAll $ Gen.int $ Range.constant 2 10
+
+    testWithRndImagesAndSameRndKernel framesCnt
+
+testWithRndImagesAndSameRndKernel :: Int -> H.PropertyT IO ()
+testWithRndImagesAndSameRndKernel framesCnt = do
     -- generate type-level kSize, imgWidth and imgHeight and add to context
     CH.SomeBoundedSNat (C.SNat :: C.SNat kSize) <-
         H.forAll $
@@ -40,15 +52,18 @@ prop_testWithRandomImageAndKernel = H.withTests 300 $ H.property $ do
         imgWidth = C.snatToNum $ C.SNat @imgWidth
         imgHeight = C.snatToNum $ C.SNat @imgHeight
 
-    image <- H.forAll $ genImage (imgHeight, imgWidth)
+    images <-
+        H.forAll $
+            Gen.list (Range.singleton framesCnt) $
+                genImage (imgHeight, imgWidth)
     kernel <- H.forAll $ genKernel kSize
 
     _ <-
-        testImage
+        testFramesStream
             (Proxy :: Proxy imgWidth)
             (Proxy :: Proxy imgHeight)
             (Proxy :: Proxy kSize)
-            image
+            images
             kernel
 
     return ()

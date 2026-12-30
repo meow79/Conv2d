@@ -14,9 +14,10 @@ import Prelude
 
 data Kernel = Kernel {weights :: [[Int8]], shift :: Int8} deriving (Show)
 
--- tests conv2dAutoLastRow on given image and kernel with random input valid flags
--- returns the convolved image, that can then be written on disk
-testImage ::
+-- Tests conv2dAutoLastRow on given kernel and stream of given images
+-- with random input valid flags.
+-- Returns list of convolved images, which can then be written on disk.
+testFramesStream ::
     forall kSize imgWidth imgHeight cs.
     ( C.KnownNat kSize
     , 3 C.<= kSize
@@ -28,21 +29,26 @@ testImage ::
     Proxy imgWidth ->
     Proxy imgHeight ->
     Proxy kSize ->
-    I.Image I.VU cs Double ->
+    [I.Image I.VU cs Double] ->
     Kernel ->
-    H.PropertyT IO (I.Image I.VU I.Y I.Word8)
-testImage imgWidthPrx imgHeightPrx kSizePrx img kernel = do
+    H.PropertyT IO ([I.Image I.VU I.Y I.Word8])
+testFramesStream imgWidthPrx imgHeightPrx kSizePrx imgs kernel = do
     let
         imgWidth = C.snatToNum (C.snatProxy imgWidthPrx) :: Int
         kSize = C.snatToNum (C.snatProxy kSizePrx) :: Int
 
-        (imgGs, convolvedImg) = convertImgToGrayScaleAndConvolve img kernel
-        (imgPxsMat, convolvedImgPxsMat) =
-            (toPxsMatrix imgGs, toPxsMatrix convolvedImg)
+        (imgsGs, convolvedImgs) =
+            unzip $
+                map (\img -> convertImgToGrayScaleAndConvolve img kernel) imgs
+        (imgsPxsMats, convolvedImgsPxsMats) =
+            (map toPxsMatrix imgsGs, map toPxsMatrix convolvedImgs)
 
-        expected = getExpectedOut convolvedImgPxsMat kSize
+        expectedResults =
+            map (\img -> getExpectedOutForOneImg img kSize) $
+                convolvedImgsPxsMats
+        expected = concat expectedResults
 
-    let pxsCnt = I.cols imgGs * I.rows imgGs
+    let pxsCnt = sum $ map (\img -> let (rows, cols) = I.dims img in rows * cols) imgsGs
     falseValidCnt <- H.forAll $ Gen.int $ Range.constant 0 pxsCnt
     randomValids <-
         H.forAll $
@@ -50,7 +56,8 @@ testImage imgWidthPrx imgHeightPrx kSizePrx img kernel = do
                 replicate pxsCnt True ++ replicate falseValidCnt False
 
     let
-        inpForDut = buildDutInp @kSize kernel imgPxsMat randomValids
+        rowsStream = concat imgsPxsMats
+        inpForDut = buildDutInp @kSize kernel rowsStream randomValids
         dutRes =
             C.simulate
                 @C.System
@@ -63,11 +70,11 @@ testImage imgWidthPrx imgHeightPrx kSizePrx img kernel = do
                     filter (\(validO, _, _) -> validO) dutRes
         actual = take (length expected) actualInfty
 
-    -- print image in readable way if test fails
-    H.annotateShow $ imgPxsMat
+    -- print input images in readable way if test fails
+    H.annotateShow $ imgsPxsMats
 
     expected H.=== actual
-    pure convolvedImg
+    pure convolvedImgs
   where
     toPxsMatrix image =
         map (map (\(I.PixelY e) -> e)) $ I.toLists image
@@ -105,8 +112,8 @@ convertImgToGrayScaleAndConvolve img kernel =
      in
         (imgGs, convolvedImgWord8)
 
-getExpectedOut :: [[I.Word8]] -> Int -> [[(I.Word8, Bool)]]
-getExpectedOut hipPxsMat kSize = expected
+getExpectedOutForOneImg :: [[I.Word8]] -> Int -> [[(I.Word8, Bool)]]
+getExpectedOutForOneImg hipPxsMat kSize = expected
   where
     -- set values in floor(kSize / 2) left and right columns to zero
     padLen = kSize `div` 2
