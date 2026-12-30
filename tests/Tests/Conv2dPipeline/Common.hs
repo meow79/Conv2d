@@ -17,14 +17,21 @@ data Kernel = Kernel {weights :: [[Int8]], shift :: Int8} deriving (Show)
 -- tests conv2dAutoLastRow on given image and kernel with random input valid flags
 -- returns the convolved image, that can then be written on disk
 testImage ::
-    forall kSize imgWidth cs.
-    (C.KnownNat kSize, 3 C.<= kSize, C.KnownNat imgWidth, I.ToY cs Double) =>
+    forall kSize imgWidth imgHeight cs.
+    ( C.KnownNat kSize
+    , 3 C.<= kSize
+    , C.KnownNat imgWidth
+    , C.KnownNat imgHeight
+    , kSize C.<= imgHeight
+    , I.ToY cs Double
+    ) =>
     Proxy imgWidth ->
+    Proxy imgHeight ->
     Proxy kSize ->
     I.Image I.VU cs Double ->
     Kernel ->
     H.PropertyT IO (I.Image I.VU I.Y I.Word8)
-testImage imgWidthPrx kSizePrx img kernel = do
+testImage imgWidthPrx imgHeightPrx kSizePrx img kernel = do
     let
         imgWidth = C.snatToNum (C.snatProxy imgWidthPrx) :: Int
         kSize = C.snatToNum (C.snatProxy kSizePrx) :: Int
@@ -47,7 +54,7 @@ testImage imgWidthPrx kSizePrx img kernel = do
         dutRes =
             C.simulate
                 @C.System
-                (conv2dAutoLastRow imgWidthPrx)
+                (conv2dAutoLastRow imgWidthPrx imgHeightPrx)
                 inpForDut
 
         actualInfty =
@@ -55,6 +62,9 @@ testImage imgWidthPrx kSizePrx img kernel = do
                 map (\(_, dataO, lastI) -> (C.numConvert dataO :: I.Word8, lastI)) $
                     filter (\(validO, _, _) -> validO) dutRes
         actual = take (length expected) actualInfty
+
+    -- print image in readable way if test fails
+    H.annotateShow $ imgPxsMat
 
     expected H.=== actual
     pure convolvedImg
@@ -84,7 +94,7 @@ convertImgToGrayScaleAndConvolve img kernel =
             I.map
                 (\(I.PixelY x) -> I.PixelY $ x `div` (2 ^ shift kernel))
                 $ I.correlate
-                    (I.Fill 0)
+                    I.Edge
                     weightsImgInt
                     imgGsInt
 
@@ -98,7 +108,6 @@ convertImgToGrayScaleAndConvolve img kernel =
 getExpectedOut :: [[I.Word8]] -> Int -> [[(I.Word8, Bool)]]
 getExpectedOut hipPxsMat kSize = expected
   where
-    -- delete floor(kSize / 2) first and last rows,
     -- set values in floor(kSize / 2) left and right columns to zero
     padLen = kSize `div` 2
     padding = replicate padLen 0
@@ -107,7 +116,7 @@ getExpectedOut hipPxsMat kSize = expected
             ( \row ->
                 padding ++ (drop padLen $ take (length row - padLen) row) ++ padding
             )
-            $ drop padLen (take (length hipPxsMat - padLen) hipPxsMat)
+            hipPxsMat
 
     -- add flags indicating last pixel in a row
     expected =

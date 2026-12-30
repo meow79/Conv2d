@@ -5,19 +5,22 @@ import Conv2dPipeline (conv2dPipeline)
 import Data.Proxy (Proxy (..))
 
 conv2dAutoLastRow ::
-    forall kSize imgWidth dom.
+    forall kSize imgWidth imgHeight dom.
     ( KnownNat kSize
-    , 3 <= kSize
     , KnownNat imgWidth
+    , KnownNat imgHeight
+    , 3 <= kSize
+    , kSize <= imgHeight
     , HiddenClockResetEnable dom
     ) =>
     Proxy imgWidth ->
+    Proxy imgHeight ->
     -- Input: (weights, shift_i, valid_i, data_i)
     Signal dom (Vec kSize (Vec kSize (Signed 8)), Unsigned 4, Bool, Unsigned 8) ->
     -- Output: (valid_o, data_o, last_row_o)
     Signal dom (Bool, Unsigned 8, Bool)
-conv2dAutoLastRow proxyIW input =
-    conv2dPipeline proxyIW inputWithLastRowFlag
+conv2dAutoLastRow proxyIW proxyIH input =
+    conv2dPipeline proxyIW proxyIH inputWithLastRowFlag
   where
     inputWithLastRowFlag = addLastRowFlag proxyIW input
 

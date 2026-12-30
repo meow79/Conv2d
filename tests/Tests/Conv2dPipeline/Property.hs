@@ -18,9 +18,7 @@ import Prelude
 type KSizeMin = 3
 type KSizeMax = 13
 
--- Lower bound must be greater than KSizeMax, so the kernel always fits
--- Upper bound is 64, because larger sizes don't add much value for testing.
-type ImageDimMin = 20
+-- 64, because larger sizes don't add much value for testing.
 type ImageDimMax = 64
 
 prop_testWithRandomImageAndKernel :: H.Property
@@ -30,10 +28,11 @@ prop_testWithRandomImageAndKernel = H.withTests 300 $ H.property $ do
         H.forAll $
             Gen.filter someBoundedSNatIsOdd $
                 CH.genSomeBoundedSNat @KSizeMin @KSizeMax
+    -- Lower bound of imageDim must be greater than kSize, so the kernel always fits
     CH.SomeBoundedSNat (C.SNat :: C.SNat imgWidth) <-
-        H.forAll $ CH.genSomeBoundedSNat @ImageDimMin @ImageDimMax
+        H.forAll $ CH.genSomeBoundedSNat @kSize @ImageDimMax
     CH.SomeBoundedSNat (C.SNat :: C.SNat imgHeight) <-
-        H.forAll $ CH.genSomeBoundedSNat @ImageDimMin @ImageDimMax
+        H.forAll $ CH.genSomeBoundedSNat @kSize @ImageDimMax
 
     -- get term-level kSize, imgWidth and imgHeight
     let
@@ -44,7 +43,13 @@ prop_testWithRandomImageAndKernel = H.withTests 300 $ H.property $ do
     image <- H.forAll $ genImage (imgHeight, imgWidth)
     kernel <- H.forAll $ genKernel kSize
 
-    _ <- testImage (Proxy :: Proxy imgWidth) (Proxy :: Proxy kSize) image kernel
+    _ <-
+        testImage
+            (Proxy :: Proxy imgWidth)
+            (Proxy :: Proxy imgHeight)
+            (Proxy :: Proxy kSize)
+            image
+            kernel
 
     return ()
   where

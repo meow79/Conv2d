@@ -9,20 +9,23 @@ import SwitchFromBufs (switchFromBufs)
 import SwitchToBufs (switchToBufs)
 
 conv2dPipeline ::
-    forall kSize imgWidth dom.
+    forall kSize imgWidth imgHeight dom.
     ( KnownNat kSize
-    , 3 <= kSize
     , KnownNat imgWidth
+    , KnownNat imgHeight
+    , 3 <= kSize
+    , kSize <= imgHeight
     , HiddenClockResetEnable dom
     ) =>
     Proxy imgWidth ->
+    Proxy imgHeight ->
     -- Input: (weights, shift_i, valid_i, data_i, last_row_i)
     Signal
         dom
         (Vec kSize (Vec kSize (Signed 8)), Unsigned 4, Bool, Unsigned 8, Bool) ->
     -- Output: (valid_o, data_o, last_row_o)
     Signal dom (Bool, Unsigned 8, Bool)
-conv2dPipeline proxyIW input = output
+conv2dPipeline proxyIW proxyIH input = output
   where
     (weights, shift_i, valid_i, data_i, last_row_i) = unbundle input
 
@@ -41,7 +44,7 @@ conv2dPipeline proxyIW input = output
 
     -- line buffers -> switch (kSize+1)-to-kSize
     switchFromBufsOut =
-        switchFromBufs @kSize
+        (switchFromBufs @kSize) proxyIH
             $ bundle
                 ( bundle lineBufsOuts
                 , -- delay by 2 cycles, because before switchFromBufs data

@@ -17,6 +17,7 @@ data SwitchToBufsState kSize = SwitchToBufsState
     deriving (NFDataX, Generic)
 
 switchToBufs ::
+    forall kSize dom.
     (KnownNat kSize, HiddenClockResetEnable dom) =>
     -- Input: (valid_i, data_i, last_i)
     Signal dom (Bool, Unsigned 8, Bool) ->
@@ -28,7 +29,7 @@ switchToBufs = mealy switchToBufsStep initState
   where
     initState =
         SwitchToBufsState
-            { writeBufPtr = 0
+            { writeBufPtr = natToNum @(kSize `Div` 2)
             , startConv = False
             }
 
