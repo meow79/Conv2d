@@ -39,8 +39,8 @@ switchFromBufs ::
     , HiddenClockResetEnable dom
     ) =>
     Proxy imgHeight ->
-    -- Input: (vector of outputs of buffers, last_i)
-    Signal dom (Vec (kSize + 1) (Bool, Unsigned 8), Bool) ->
+    -- Input: vector of outputs of buffers
+    Signal dom (Vec (kSize + 1) (Bool, Unsigned 8, Bool)) ->
     -- Output: vector of inputs for Conv1d modules
     Signal dom (Vec kSize (Bool, Unsigned 8, Bool))
 switchFromBufs _ inp = mealy switchFromBufsStep initialState $ inp
@@ -56,14 +56,14 @@ switchFromBufsStep ::
     forall kSize imgHeight.
     (KnownNat kSize, KnownNat imgHeight, 3 <= kSize, kSize <= imgHeight) =>
     SwitchFromBufsState kSize imgHeight ->
-    (Vec (kSize + 1) (Bool, Unsigned 8), Bool) ->
+    Vec (kSize + 1) (Bool, Unsigned 8, Bool) ->
     (SwitchFromBufsState kSize imgHeight, Vec kSize (Bool, Unsigned 8, Bool))
-switchFromBufsStep curState (bufsOuts, last_i) =
+switchFromBufsStep curState bufsOuts =
     (nextState, inputsForConv1ds)
   where
-    (dataValid, _) = bufsOuts !! startSlicePtr
+    (dataValid, _, dataLastInRow) = bufsOuts !! startSlicePtr
     nextPtr =
-        if dataValid && last_i
+        if dataValid && dataLastInRow
             then satAdd SatWrap startSlicePtr 1
             else startSlicePtr
 
@@ -72,10 +72,10 @@ switchFromBufsStep curState (bufsOuts, last_i) =
     dataFromBufs = init $ rotateLeft bufsOuts startSlicePtr
 
     kSize = natToNum @kSize :: Index (kSize + 1)
-    stageChangeGeneralCondition = dataValid && last_i
+    stageChangeGeneralCondition = dataValid && dataLastInRow
 
-    (nextStage, modifiedData) = case stage of
-        START_FRAME padRowsCnt -> (nextStage', modifiedData')
+    (nextStage, inputsForConv1ds) = case stage of
+        START_FRAME padRowsCnt -> (nextStage', inputsForConv1ds')
           where
             nextStage'
                 | stageChangeGeneralCondition =
@@ -83,7 +83,7 @@ switchFromBufsStep curState (bufsOuts, last_i) =
                         then STANDARD 0
                         else START_FRAME (padRowsCnt - 1)
                 | otherwise = START_FRAME padRowsCnt
-            modifiedData' =
+            inputsForConv1ds' =
                 imap
                     ( \i x ->
                         if i < resize padRowsCnt
@@ -99,7 +99,7 @@ switchFromBufsStep curState (bufsOuts, last_i) =
                         then END_FRAME 1
                         else STANDARD (rowCnt + 1)
                 | otherwise = STANDARD rowCnt
-        END_FRAME padRowsCnt -> (nextStage', modifiedData')
+        END_FRAME padRowsCnt -> (nextStage', inputsForConv1ds')
           where
             nextStage'
                 | stageChangeGeneralCondition =
@@ -107,7 +107,7 @@ switchFromBufsStep curState (bufsOuts, last_i) =
                         then START_FRAME maxBound
                         else END_FRAME (padRowsCnt + 1)
                 | otherwise = END_FRAME padRowsCnt
-            modifiedData' =
+            inputsForConv1ds' =
                 imap
                     ( \i x ->
                         if resize i >= (kSize - resize padRowsCnt)
@@ -121,6 +121,5 @@ switchFromBufsStep curState (bufsOuts, last_i) =
             { stage = nextStage
             , startSlicePtr = nextPtr
             }
-    inputsForConv1ds = map (\(validO, dataO) -> (validO, dataO, last_i)) modifiedData
 
     SwitchFromBufsState stage startSlicePtr = curState

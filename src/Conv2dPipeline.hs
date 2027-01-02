@@ -45,12 +45,7 @@ conv2dPipeline proxyIW proxyIH input = output
     -- line buffers -> switch (kSize+1)-to-kSize
     switchFromBufsOut =
         (switchFromBufs @kSize) proxyIH
-            $ bundle
-                ( bundle lineBufsOuts
-                , -- delay by 2 cycles, because before switchFromBufs data
-                  -- passes through 2 modules: switchToBufs and lineBuffer
-                  delayForNCycles (Proxy :: Proxy 2) last_row_i
-                )
+            $ bundle lineBufsOuts
 
     -- switch (kSize+1)-to-kSize -> conv1d modules
     conv1dsOuts =
