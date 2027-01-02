@@ -67,6 +67,13 @@ packages:
       size: 575
   original:
     hackage: ghc-tcplugin-api-0.19.0.0@sha256:72d1bbfdfd025d03a45cb9e9a7d7bc257276b3fa01f6778e052bed018129859c,5410
+- completed:
+    hackage: hip-1.5.6.0@sha256:296c55622f62485422c0a593c7306af1a5abf8ba9f866dcdffc281b01eba65d7,6988
+    pantry-tree:
+      sha256: d79395e6ec9caf1132a7e001f6fe9b8ebada31e0e52087a4a1a971e3f295a7f4
+      size: 7456
+  original:
+    hackage: hip-1.5.6.0@sha256:296c55622f62485422c0a593c7306af1a5abf8ba9f866dcdffc281b01eba65d7,6988
 snapshots:
 - completed:
     sha256: 3a80466f5d716f7e02425f64d09cf1c55b0da74bfc0828cb91862b91677c4af3

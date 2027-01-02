@@ -53,44 +53,45 @@ testLineBufWith proxyBufW genFun = H.property $ do
         dutInp = convertInputToClashTypes inp
         dutRes = C.simulateN @C.System (length inp) (lineBuffer proxyBufW) dutInp
         actual =
-            convertUndefToNothing $
-                map (\(validO, dataO) -> (validO, C.numConvert dataO)) dutRes
+            -- convert Unsigned 8 to Int and undefined to Nothing
+            map
+                ( \(validO, dataO, lastO) ->
+                    (validO, C.maybeIsX $ C.numConvert dataO, lastO)
+                )
+                dutRes
 
     expected H.=== actual
-  where
-    convertUndefToNothing = map $ \(validO, dataO) -> (validO, C.maybeIsX dataO)
 
 modelLineBuf ::
     forall bufWidth.
     (C.KnownNat bufWidth) =>
-    (Proxy bufWidth) -> [(Bool, Int, Bool, Bool)] -> [(Bool, Maybe Int)]
+    (Proxy bufWidth) -> [(Bool, Int, Bool, Bool)] -> [(Bool, Maybe Int, Bool)]
 modelLineBuf proxyBufW inp =
-    helper (False, Nothing) 0 (C.repeat 0 :: C.Vec bufWidth Int) inp
+    helper (False, Nothing, False) 0 (C.repeat 0 :: C.Vec bufWidth Int) inp
   where
-    helper (validD, outD) ptr mem ((validI, dataI, wrEn, rdEn) : xs)
+    helper (validD, outD, lastD) ptr mem ((validI, dataI, wrEn, rdEn) : xs)
         | not validI =
-            (validD, outD) : helper (False, Nothing) ptr mem xs
+            (validD, outD, lastD) : helper (False, Nothing, False) ptr mem xs
         | wrEn =
-            (validD, outD)
+            (validD, outD, lastD)
                 : helper
-                    (False, Nothing)
+                    (False, Nothing, False)
                     (incPtr ptr)
                     (C.replace ptr dataI mem)
                     xs
         | rdEn =
-            (validD, outD)
+            (validD, outD, lastD)
                 : helper
-                    (True, Just (mem C.!! ptr))
+                    (True, Just (mem C.!! ptr), ptr == bufWidth - 1)
                     (incPtr ptr)
                     mem
                     xs
         | otherwise =
-            (validD, outD) : helper (False, Nothing) ptr mem xs
+            (validD, outD, lastD) : helper (False, Nothing, False) ptr mem xs
     helper _ _ _ [] = []
 
-    incPtr ptr = if ptr == maxBnd then 0 else ptr + 1
-      where
-        maxBnd = C.snatToInteger (C.snatProxy proxyBufW) - 1
+    bufWidth = C.snatToInteger (C.snatProxy proxyBufW)
+    incPtr ptr = if ptr == bufWidth - 1 then 0 else ptr + 1
 
 genInpForNCycles :: Int -> Int -> H.Gen [(Bool, Int, Bool, Bool)]
 genInpForNCycles n bufWidth = do
